@@ -17,6 +17,9 @@
 #ifdef PARQET_PORTFOLIO_ID
     #include "parqetwidget/ParqetWidget.h"
 #endif
+#ifdef MTA_STATIONS
+    #include "mtawidget/MTAWidget.h"
+#endif
 #ifdef MQTT_WIDGET_HOST
     #include "mqttwidget/MQTTWidget.h"
 #endif
@@ -129,6 +132,9 @@ void setup() {
     widgetSet->add(new StockWidget(*sm));
 #endif
     widgetSet->add(new WeatherWidget(*sm));
+#ifdef MTA_STATIONS
+    widgetSet->add(new MTAWidget(*sm, MTA_STATIONS));
+#endif
 #ifdef WEB_DATA_WIDGET_URL
     widgetSet->add(new WebDataWidget(*sm, WEB_DATA_WIDGET_URL));
 #endif

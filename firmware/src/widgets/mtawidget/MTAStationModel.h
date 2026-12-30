@@ -1,0 +1,38 @@
+#ifndef MTA_STATION_MODEL_H
+#define MTA_STATION_MODEL_H
+
+#include <Arduino.h>
+
+#define MTA_MAX_ARRIVALS 6 // Arrivals to remember, so later trains can move up between updates
+#define MTA_MAX_LINES 3 // Arrivals to display
+
+class MTAStationModel {
+public:
+    void setStopId(const String &stopId);
+    const String &getStopId() const;
+    void setName(const String &name);
+    const String &getName() const;
+
+    // New arrivals are collected separately and only replace the current ones on commit
+    void beginUpdate();
+    void addArrival(const String &route, uint32_t time);
+    void commitUpdate();
+
+    // Gets the display text for the next arrivals and returns the number of lines
+    int getArrivalLines(String (&lines)[MTA_MAX_LINES], uint32_t now) const;
+
+private:
+    struct Arrival {
+        uint32_t time = 0;
+        String route;
+    };
+
+    String m_stopId;
+    String m_name;
+    Arrival m_arrivals[MTA_MAX_ARRIVALS]; // sorted by time
+    int m_arrivalCount = 0;
+    Arrival m_pending[MTA_MAX_ARRIVALS]; // sorted by time
+    int m_pendingCount = 0;
+};
+
+#endif // MTA_STATION_MODEL_H

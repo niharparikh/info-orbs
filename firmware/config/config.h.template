@@ -37,6 +37,12 @@
 // PARQET.COM PORTFOLIO CONFIGURATION
 //#define PARQET_PORTFOLIO_ID "" // set the id of your parqet.com portfolio. Make sure the portfolio is set to public!
 
+// MTA (NYC SUBWAY) CONFIGURATION
+//#define MTA_STATIONS "638N:Spring St Uptown,638S:Spring St Downtown" // Up to 5 stops as STOP_ID:Name. All stops must be part of the same feed
+//#define MTA_FEED_URL "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs" // Realtime feed of your line (defaults to the numbered lines)
+//#define MTA_UPDATE_INTERVAL 20 // Seconds between updates
+//#define MTA_API_KEY "" // Currently not required by the MTA
+
 // WEB DATA CONFIGURATION
 //#define WEB_DATA_WIDGET_URL "" // Use this to make your own widgets using an API/Webdata source
 //#define WEB_DATA_STOCK_WIDGET_URL "http://<insert host here>/stocks.php?stocks=SPY,VT,GOOG,TSLA,GME" // Use this as an alternative to the stock ticker widget

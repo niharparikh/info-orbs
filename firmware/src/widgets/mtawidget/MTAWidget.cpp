@@ -1,0 +1,244 @@
+#include "MTAWidget.h"
+
+#include "GtfsRealtimeParser.h"
+#include <HTTPClient.h>
+#include <WiFi.h>
+
+// The displays are round, so the usable width depends on the vertical position
+static const int HEADER_HEIGHT = 76;
+static const int FIRST_LINE_WIDTH = 120;
+static const int SECOND_LINE_WIDTH = 170;
+static const int SINGLE_LINE_WIDTH = 150;
+static const int ROW_WIDTH = 160;
+static const int ROW_Y[MTA_MAX_LINES] = {106, 146, 186};
+static const int MAX_SINGLE_LINE_CHARS = 12;
+
+static const unsigned long DOWNLOAD_TIMEOUT = 15000;
+
+MTAWidget::MTAWidget(ScreenManager &manager, const String &stations) : Widget(manager) {
+    parseStations(stations);
+}
+
+void MTAWidget::setup() {
+    if (m_stationCount == 0) {
+        Serial.println("MTA: No stations configured");
+    }
+}
+
+void MTAWidget::parseStations(const String &stations) {
+    int start = 0;
+    while (start < (int) stations.length()) {
+        int end = stations.indexOf(',', start);
+        if (end < 0) {
+            end = stations.length();
+        }
+        String entry = stations.substring(start, end);
+        start = end + 1;
+
+        int separator = entry.indexOf(':');
+        String stopId = separator < 0 ? entry : entry.substring(0, separator);
+        String name = separator < 0 ? "" : entry.substring(separator + 1);
+        stopId.trim();
+        name.trim();
+        if (stopId.isEmpty()) {
+            continue;
+        }
+        if (m_stationCount == MTA_MAX_STATIONS) {
+            Serial.println("MTA: Too many stations, ignoring the rest");
+            return;
+        }
+        m_stations[m_stationCount].setStopId(stopId);
+        m_stations[m_stationCount].setName(name.isEmpty() ? stopId : name);
+        m_stationCount++;
+    }
+}
+
+void MTAWidget::update(bool force) {
+    if (m_stationCount == 0) {
+        return;
+    }
+    if (force || m_lastUpdate == 0 || (millis() - m_lastUpdate) >= m_updateDelay) {
+        setBusy(true);
+        fetchArrivals();
+        setBusy(false);
+        m_lastUpdate = millis();
+    }
+}
+
+bool MTAWidget::fetchArrivals() {
+    HTTPClient http;
+    http.useHTTP10(true); // Avoid chunked responses, so we can read directly from the connection
+    if (!http.begin(MTA_FEED_URL)) {
+        Serial.println("MTA: Invalid feed URL");
+        return false;
+    }
+#ifdef MTA_API_KEY
+    http.addHeader("x-api-key", MTA_API_KEY);
+#endif
+
+    int httpCode = http.GET();
+    if (httpCode != HTTP_CODE_OK) {
+        Serial.printf("MTA: HTTP request failed (%d) %s\n", httpCode, http.errorToString(httpCode).c_str());
+        http.end();
+        return false;
+    }
+
+    for (int i = 0; i < m_stationCount; i++) {
+        m_stations[i].beginUpdate();
+    }
+
+    auto *stream = http.getStreamPtr();
+    unsigned long start = millis();
+    // Read in blocks, Stream::readBytes() is slow because it reads single bytes
+    auto read = [stream, start](uint8_t *buffer, size_t size) {
+        size_t total = 0;
+        while (total < size && millis() - start < DOWNLOAD_TIMEOUT) {
+            if (stream->available() > 0) {
+                int count = stream->read(buffer + total, size - total);
+                if (count > 0) {
+                    total += count;
+                    continue;
+                }
+            }
+            if (!stream->connected()) {
+                break;
+            }
+            delay(1);
+        }
+        return total;
+    };
+
+    GtfsRealtimeParser parser;
+    auto onArrival = [this, &parser](const std::string &stopId, const std::string &route, uint32_t arrival) {
+        if (arrival < parser.getTimestamp()) {
+            // Already departed
+            return;
+        }
+        for (int i = 0; i < m_stationCount; i++) {
+            if (m_stations[i].getStopId() == stopId.c_str()) {
+                m_stations[i].addArrival(route.c_str(), arrival);
+            }
+        }
+    };
+
+    bool success = parser.parse(read, onArrival, http.getSize());
+    http.end();
+
+    if (parser.getSkippedEntities() > 0) {
+        Serial.printf("MTA: Skipped %d oversized entities\n", parser.getSkippedEntities());
+    }
+    if (!success) {
+        Serial.println("MTA: Feed is incomplete or invalid, keeping previous arrivals");
+        return false;
+    }
+
+    for (int i = 0; i < m_stationCount; i++) {
+        m_stations[i].commitUpdate();
+    }
+    m_feedTimestamp = parser.getTimestamp();
+    m_feedReceived = millis();
+    Serial.printf("MTA: Updated in %lu ms\n", m_feedReceived - start);
+    return true;
+}
+
+bool MTAWidget::hasCurrentData() const {
+    return m_feedTimestamp != 0 && (millis() - m_feedReceived) < m_maxDataAge;
+}
+
+uint32_t MTAWidget::getCurrentTime() const {
+    // GlobalTime includes the local timezone offset, but we need UTC
+    return m_feedTimestamp + (millis() - m_feedReceived) / 1000;
+}
+
+void MTAWidget::draw(bool force) {
+    m_manager.setFont(DEFAULT_FONT);
+    for (int i = 0; i < m_stationCount; i++) {
+        String lines[MTA_MAX_LINES];
+        int count = 0;
+        if (hasCurrentData()) {
+            count = m_stations[i].getArrivalLines(lines, getCurrentTime());
+            if (count == 0) {
+                lines[0] = "No ETA";
+            }
+        } else {
+            lines[0] = "No data";
+        }
+
+        String text = lines[0] + "\n" + lines[1] + "\n" + lines[2];
+        if (!force && text == m_drawnText[i]) {
+            continue;
+        }
+
+        m_manager.selectScreen(i);
+        if (force || m_drawnText[i].isEmpty()) {
+            drawHeader(m_stations[i].getName());
+        }
+        drawBody(lines, count);
+        m_drawnText[i] = text;
+    }
+}
+
+void MTAWidget::drawHeader(const String &name) {
+    m_manager.fillRect(0, 0, ScreenWidth, HEADER_HEIGHT, TFT_BLUE);
+    m_manager.setFontColor(TFT_WHITE, TFT_BLUE);
+
+    // Find the best position to split the name into two lines
+    int split = -1;
+    int lastSpace = name.lastIndexOf(' ');
+    String lastWord = name.substring(lastSpace + 1);
+    if (lastSpace > 0 && (lastWord.equalsIgnoreCase("uptown") || lastWord.equalsIgnoreCase("downtown"))) {
+        split = lastSpace;
+    } else if ((int) name.length() > MAX_SINGLE_LINE_CHARS) {
+        // Both lines should be equally full, the second line has more space
+        int bestFill = INT_MAX;
+        for (int pos = name.indexOf(' '); pos > 0; pos = name.indexOf(' ', pos + 1)) {
+            int fill = max(pos * SECOND_LINE_WIDTH, ((int) name.length() - pos - 1) * FIRST_LINE_WIDTH);
+            if (fill < bestFill) {
+                bestFill = fill;
+                split = pos;
+            }
+        }
+    }
+
+    if (split > 0) {
+        drawHeaderLine(name.substring(0, split), 30, FIRST_LINE_WIDTH, 20);
+        drawHeaderLine(name.substring(split + 1), 57, SECOND_LINE_WIDTH, 20);
+    } else {
+        drawHeaderLine(name, 44, SINGLE_LINE_WIDTH, 26);
+    }
+}
+
+void MTAWidget::drawHeaderLine(const String &text, int y, int maxWidth, int maxHeight) {
+    // Limit the height by a fixed text, otherwise names with descenders (like the p in Uptown) would get a smaller font
+    unsigned int heightSize = m_manager.calculateFitFontSize(ScreenWidth, maxHeight, Layout::Horizontal, "Ag");
+    unsigned int widthSize = m_manager.calculateFitFontSize(maxWidth, ScreenHeight, Layout::Horizontal, text);
+    m_manager.drawString(text, ScreenCenterX, y, min(heightSize, widthSize), Align::MiddleCenter, -1, -1, false);
+}
+
+// Draws the arrivals, or a centered message (first line) if count is 0
+void MTAWidget::drawBody(const String *lines, int count) {
+    m_manager.fillRect(0, HEADER_HEIGHT, ScreenWidth, ScreenHeight - HEADER_HEIGHT, TFT_BLACK);
+    m_manager.setFontColor(TFT_WHITE, TFT_BLACK);
+
+    // Use the same font size for all rows, based on the longest text we expect
+    unsigned int fontSize = m_manager.calculateFitFontSize(ROW_WIDTH, 28, Layout::Horizontal, "6X  88 min");
+    if (count <= 1) {
+        m_manager.drawString(lines[0], ScreenCenterX, ROW_Y[1], fontSize, Align::MiddleCenter, -1, -1, false);
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        // Two arrivals are spread like the first and last of three
+        int y = count == 2 ? ROW_Y[i * 2] : ROW_Y[i];
+        m_manager.drawString(lines[i], ScreenCenterX, y, fontSize, Align::MiddleCenter, -1, -1, false);
+    }
+}
+
+void MTAWidget::buttonPressed(uint8_t buttonId, ButtonState state) {
+    if (buttonId == BUTTON_OK && state == BTN_SHORT) {
+        update(true);
+    }
+}
+
+String MTAWidget::getName() {
+    return "MTA";
+}

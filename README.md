@@ -140,6 +140,15 @@ Simply adjust the 5 stocks in the config file to change the ones you'd like to t
    //#define WEB_DATA_WIDGET_URL "" // Use this to make your own widgets using an    API/Webdata source
    ```
 
+6. **MTA Subway Arrivals** (Disabled By Default) - This will show the next 3 trains for up to 5 New York City subway stops, one stop per orb. Data comes directly from the MTA, no API key or server needed. Pressing the middle button will refresh the arrivals, they will otherwise update automatically every 20 seconds. To enable, remove the `//` in front of `MTA_STATIONS` and enter your stops.
+   - Stop IDs can be found in `stops.txt` of the [MTA's subway GTFS data](https://www.mta.info/developers). Add `N` or `S` to the ID for the direction (usually uptown/downtown)
+   - The default feed covers the numbered lines. For other lines, set `MTA_FEED_URL` to the matching [realtime feed](https://api.mta.info/#/subwayRealTimeFeeds). All stops must be part of the same feed
+   ```c
+   //#define MTA_STATIONS "638N:Spring St Uptown,638S:Spring St Downtown" // Up to 5 stops as STOP_ID:Name
+   //#define MTA_FEED_URL "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs" // Realtime feed of your line
+   //#define MTA_UPDATE_INTERVAL 20 // Seconds between updates
+   ```
+
 
 
 
