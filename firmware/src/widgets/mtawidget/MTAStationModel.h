@@ -12,6 +12,8 @@ public:
     const String &getStopId() const;
     void setName(const String &name);
     const String &getName() const;
+    void setFeedIndex(int feedIndex);
+    int getFeedIndex() const; // Index in MTA_FEEDS, -1 if the line is unknown
 
     // New arrivals are collected separately and only replace the current ones on commit
     void beginUpdate();
@@ -29,6 +31,7 @@ private:
 
     String m_stopId;
     String m_name;
+    int m_feedIndex = -1;
     Arrival m_arrivals[MTA_MAX_ARRIVALS]; // sorted by time
     int m_arrivalCount = 0;
     Arrival m_pending[MTA_MAX_ARRIVALS]; // sorted by time

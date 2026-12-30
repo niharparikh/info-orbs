@@ -35,11 +35,17 @@ void MTAWidget::parseStations(const String &stations) {
         String entry = stations.substring(start, end);
         start = end + 1;
 
-        int separator = entry.indexOf(':');
-        String stopId = separator < 0 ? entry : entry.substring(0, separator);
-        String name = separator < 0 ? "" : entry.substring(separator + 1);
-        stopId.trim();
-        name.trim();
+        // STOP_ID:LINES:Name
+        String parts[3];
+        for (int i = 0; i < 3; i++) {
+            int separator = i < 2 ? entry.indexOf(':') : -1;
+            parts[i] = separator < 0 ? entry : entry.substring(0, separator);
+            parts[i].trim();
+            entry = separator < 0 ? String("") : entry.substring(separator + 1);
+        }
+        const String &stopId = parts[0];
+        const String &lines = parts[1];
+        const String &name = parts[2];
         if (stopId.isEmpty()) {
             continue;
         }
@@ -49,27 +55,76 @@ void MTAWidget::parseStations(const String &stations) {
         }
         m_stations[m_stationCount].setStopId(stopId);
         m_stations[m_stationCount].setName(name.isEmpty() ? stopId : name);
+        int feedIndex = findFeed(lines);
+        m_stations[m_stationCount].setFeedIndex(feedIndex);
+        if (feedIndex >= 0) {
+            m_feeds[feedIndex].used = true;
+        } else {
+            Serial.printf("MTA: Unknown line '%s' for stop %s\n", lines.c_str(), stopId.c_str());
+        }
         m_stationCount++;
     }
 }
 
-void MTAWidget::update(bool force) {
-    if (m_stationCount == 0) {
-        return;
+// Accepts the lines of a feed (NQRW) or a part of them (R)
+int MTAWidget::findFeed(const String &lines) {
+    if (lines.isEmpty()) {
+        return -1;
     }
-    if (force || m_lastUpdate == 0 || (millis() - m_lastUpdate) >= m_updateDelay) {
+    String search = lines;
+    search.toUpperCase();
+    for (int i = 0; i < (int) MTA_FEED_COUNT; i++) {
+        if (String(MTA_FEEDS[i].lines).indexOf(search) >= 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Returns the most overdue feed, or -1 if all feeds are up to date
+int MTAWidget::getNextDueFeed() const {
+    int next = -1;
+    unsigned long longestWait = 0;
+    for (int i = 0; i < (int) MTA_FEED_COUNT; i++) {
+        if (!m_feeds[i].used) {
+            continue;
+        }
+        unsigned long wait = m_feeds[i].lastUpdate == 0 ? ULONG_MAX : millis() - m_feeds[i].lastUpdate;
+        if (wait >= m_updateDelay && wait > longestWait) {
+            longestWait = wait;
+            next = i;
+        }
+    }
+    return next;
+}
+
+void MTAWidget::update(bool force) {
+    if (force) {
+        for (FeedState &feed : m_feeds) {
+            feed.lastUpdate = 0;
+        }
+    }
+    // Load everything on startup. After that, only load one feed per call to keep the buttons responsive
+    int maxFeeds = m_initialUpdateDone ? 1 : MTA_FEED_COUNT;
+    m_initialUpdateDone = true;
+    for (int i = 0; i < maxFeeds; i++) {
+        int feedIndex = getNextDueFeed();
+        if (feedIndex < 0) {
+            return;
+        }
         setBusy(true);
-        fetchArrivals();
+        m_feeds[feedIndex].failed = !fetchFeed(feedIndex);
         setBusy(false);
-        m_lastUpdate = millis();
+        m_feeds[feedIndex].lastUpdate = millis();
     }
 }
 
-bool MTAWidget::fetchArrivals() {
+bool MTAWidget::fetchFeed(int feedIndex) {
+    const char *feedLines = MTA_FEEDS[feedIndex].lines;
     HTTPClient http;
     http.useHTTP10(true); // Avoid chunked responses, so we can read directly from the connection
-    if (!http.begin(MTA_FEED_URL)) {
-        Serial.println("MTA: Invalid feed URL");
+    if (!http.begin(MTA_FEEDS[feedIndex].url)) {
+        Serial.println("MTA: Unable to connect");
         return false;
     }
 #ifdef MTA_API_KEY
@@ -78,13 +133,15 @@ bool MTAWidget::fetchArrivals() {
 
     int httpCode = http.GET();
     if (httpCode != HTTP_CODE_OK) {
-        Serial.printf("MTA: HTTP request failed (%d) %s\n", httpCode, http.errorToString(httpCode).c_str());
+        Serial.printf("MTA: HTTP request for %s failed (%d) %s\n", feedLines, httpCode, http.errorToString(httpCode).c_str());
         http.end();
         return false;
     }
 
     for (int i = 0; i < m_stationCount; i++) {
-        m_stations[i].beginUpdate();
+        if (m_stations[i].getFeedIndex() == feedIndex) {
+            m_stations[i].beginUpdate();
+        }
     }
 
     auto *stream = http.getStreamPtr();
@@ -109,13 +166,13 @@ bool MTAWidget::fetchArrivals() {
     };
 
     GtfsRealtimeParser parser;
-    auto onArrival = [this, &parser](const std::string &stopId, const std::string &route, uint32_t arrival) {
+    auto onArrival = [this, &parser, feedIndex](const std::string &stopId, const std::string &route, uint32_t arrival) {
         if (arrival < parser.getTimestamp()) {
             // Already departed
             return;
         }
         for (int i = 0; i < m_stationCount; i++) {
-            if (m_stations[i].getStopId() == stopId.c_str()) {
+            if (m_stations[i].getFeedIndex() == feedIndex && m_stations[i].getStopId() == stopId.c_str()) {
                 m_stations[i].addArrival(route.c_str(), arrival);
             }
         }
@@ -128,26 +185,29 @@ bool MTAWidget::fetchArrivals() {
         Serial.printf("MTA: Skipped %d oversized entities\n", parser.getSkippedEntities());
     }
     if (!success) {
-        Serial.println("MTA: Feed is incomplete or invalid, keeping previous arrivals");
+        Serial.printf("MTA: Feed %s is incomplete or invalid\n", feedLines);
         return false;
     }
 
     for (int i = 0; i < m_stationCount; i++) {
-        m_stations[i].commitUpdate();
+        if (m_stations[i].getFeedIndex() == feedIndex) {
+            m_stations[i].commitUpdate();
+        }
     }
-    m_feedTimestamp = parser.getTimestamp();
-    m_feedReceived = millis();
-    Serial.printf("MTA: Updated in %lu ms\n", m_feedReceived - start);
+    FeedState &feed = m_feeds[feedIndex];
+    feed.timestamp = parser.getTimestamp();
+    feed.received = millis();
+    Serial.printf("MTA: Updated %s in %lu ms\n", feedLines, feed.received - start);
     return true;
 }
 
-bool MTAWidget::hasCurrentData() const {
-    return m_feedTimestamp != 0 && (millis() - m_feedReceived) < m_maxDataAge;
+bool MTAWidget::hasCurrentData(const FeedState &feed) const {
+    return feed.timestamp != 0 && (millis() - feed.received) < m_maxDataAge;
 }
 
-uint32_t MTAWidget::getCurrentTime() const {
+uint32_t MTAWidget::getCurrentTime(const FeedState &feed) const {
     // GlobalTime includes the local timezone offset, but we need UTC
-    return m_feedTimestamp + (millis() - m_feedReceived) / 1000;
+    return feed.timestamp + (millis() - feed.received) / 1000;
 }
 
 void MTAWidget::draw(bool force) {
@@ -155,8 +215,16 @@ void MTAWidget::draw(bool force) {
     for (int i = 0; i < m_stationCount; i++) {
         String lines[MTA_MAX_LINES];
         int count = 0;
-        if (hasCurrentData()) {
-            count = m_stations[i].getArrivalLines(lines, getCurrentTime());
+        uint32_t color = TFT_WHITE;
+        int feedIndex = m_stations[i].getFeedIndex();
+        if (feedIndex < 0) {
+            lines[0] = "Check line";
+            color = TFT_RED;
+        } else if (m_feeds[feedIndex].failed) {
+            lines[0] = "Feed error";
+            color = TFT_RED;
+        } else if (hasCurrentData(m_feeds[feedIndex])) {
+            count = m_stations[i].getArrivalLines(lines, getCurrentTime(m_feeds[feedIndex]));
             if (count == 0) {
                 lines[0] = "No ETA";
             }
@@ -173,7 +241,7 @@ void MTAWidget::draw(bool force) {
         if (force || m_drawnText[i].isEmpty()) {
             drawHeader(m_stations[i].getName());
         }
-        drawBody(lines, count);
+        drawBody(lines, count, color);
         m_drawnText[i] = text;
     }
 }
@@ -216,9 +284,9 @@ void MTAWidget::drawHeaderLine(const String &text, int y, int maxWidth, int maxH
 }
 
 // Draws the arrivals, or a centered message (first line) if count is 0
-void MTAWidget::drawBody(const String *lines, int count) {
+void MTAWidget::drawBody(const String *lines, int count, uint32_t color) {
     m_manager.fillRect(0, HEADER_HEIGHT, ScreenWidth, ScreenHeight - HEADER_HEIGHT, TFT_BLACK);
-    m_manager.setFontColor(TFT_WHITE, TFT_BLACK);
+    m_manager.setFontColor(color, TFT_BLACK);
 
     // Use the same font size for all rows, based on the longest text we expect
     unsigned int fontSize = m_manager.calculateFitFontSize(ROW_WIDTH, 28, Layout::Horizontal, "6X  88 min");

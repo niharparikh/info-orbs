@@ -38,8 +38,10 @@
 //#define PARQET_PORTFOLIO_ID "" // set the id of your parqet.com portfolio. Make sure the portfolio is set to public!
 
 // MTA (NYC SUBWAY) CONFIGURATION
-//#define MTA_STATIONS "638N:Spring St Uptown,638S:Spring St Downtown" // Up to 5 stops as STOP_ID:Name. All stops must be part of the same feed
-//#define MTA_FEED_URL "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs" // Realtime feed of your line (defaults to the numbered lines)
+// Up to 5 stops as STOP_ID:LINES:Name, separated by commas. LINES is required and selects the MTA feed the stop is loaded from.
+// It must be one of: 1234567S, ACE, BDFM, G, JZ, NQRW, L, SIR (you can also use a single line of a group, e.g. R instead of NQRW)
+// Stops of different lines can be combined, e.g. "638N:1234567S:Spring St Uptown,R20N:NQRW:Union Sq Uptown"
+//#define MTA_STATIONS "638N:1234567S:Spring St Uptown,638S:1234567S:Spring St Downtown"
 //#define MTA_UPDATE_INTERVAL 20 // Seconds between updates
 //#define MTA_API_KEY "" // Currently not required by the MTA
 

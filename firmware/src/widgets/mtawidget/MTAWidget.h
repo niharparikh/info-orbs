@@ -1,15 +1,11 @@
 #ifndef MTA_WIDGET_H
 #define MTA_WIDGET_H
 
+#include "MTAFeeds.h"
 #include "MTAStationModel.h"
 #include "Utils.h"
 #include "Widget.h"
 #include "config_helper.h"
-
-// Feed for the 1, 2, 3, 4, 5, 6, 7 and S (42 St) lines
-#ifndef MTA_FEED_URL
-    #define MTA_FEED_URL "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs"
-#endif
 
 // Seconds between updates
 #ifndef MTA_UPDATE_INTERVAL
@@ -20,7 +16,7 @@
 
 class MTAWidget : public Widget {
 public:
-    // stations: comma-separated list of STOP_ID:Name (the name is optional)
+    // stations: comma-separated list of STOP_ID:LINES:Name (the name is optional), see MTA_FEEDS for LINES
     MTAWidget(ScreenManager &manager, const String &stations);
     void setup() override;
     void update(bool force = false) override;
@@ -29,21 +25,30 @@ public:
     String getName() override;
 
 private:
+    struct FeedState {
+        bool used = false; // Only feeds of configured stations are downloaded
+        bool failed = false; // The last update was not successful
+        unsigned long lastUpdate = 0;
+        // Time of the feed and when we received it, used to calculate the current time
+        uint32_t timestamp = 0;
+        unsigned long received = 0;
+    };
+
     void parseStations(const String &stations);
-    bool fetchArrivals();
-    bool hasCurrentData() const;
-    uint32_t getCurrentTime() const;
+    static int findFeed(const String &lines);
+    int getNextDueFeed() const;
+    bool fetchFeed(int feedIndex);
+    bool hasCurrentData(const FeedState &feed) const;
+    uint32_t getCurrentTime(const FeedState &feed) const;
     void drawHeader(const String &name);
     void drawHeaderLine(const String &text, int y, int maxWidth, int maxHeight);
-    void drawBody(const String *lines, int count);
+    void drawBody(const String *lines, int count, uint32_t color);
 
     const unsigned long m_updateDelay = MTA_UPDATE_INTERVAL * 1000UL;
     const unsigned long m_maxDataAge = 10 * 60 * 1000UL; // Don't show arrivals from data older than 10 minutes
-    unsigned long m_lastUpdate = 0;
+    bool m_initialUpdateDone = false;
 
-    // Time of the feed and when we received it, used to calculate the current time
-    uint32_t m_feedTimestamp = 0;
-    unsigned long m_feedReceived = 0;
+    FeedState m_feeds[MTA_FEED_COUNT];
 
     MTAStationModel m_stations[MTA_MAX_STATIONS];
     String m_drawnText[MTA_MAX_STATIONS]; // What is currently on the screens

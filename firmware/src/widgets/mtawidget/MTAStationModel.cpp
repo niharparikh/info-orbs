@@ -16,6 +16,14 @@ const String &MTAStationModel::getName() const {
     return m_name;
 }
 
+void MTAStationModel::setFeedIndex(int feedIndex) {
+    m_feedIndex = feedIndex;
+}
+
+int MTAStationModel::getFeedIndex() const {
+    return m_feedIndex;
+}
+
 void MTAStationModel::beginUpdate() {
     m_pendingCount = 0;
 }

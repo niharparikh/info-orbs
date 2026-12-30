@@ -142,10 +142,11 @@ Simply adjust the 5 stocks in the config file to change the ones you'd like to t
 
 6. **MTA Subway Arrivals** (Disabled By Default) - This will show the next 3 trains for up to 5 New York City subway stops, one stop per orb. Data comes directly from the MTA, no API key or server needed. Pressing the middle button will refresh the arrivals, they will otherwise update automatically every 20 seconds. To enable, remove the `//` in front of `MTA_STATIONS` and enter your stops.
    - Stop IDs can be found in `stops.txt` of the [MTA's subway GTFS data](https://www.mta.info/developers). Add `N` or `S` to the ID for the direction (usually uptown/downtown)
-   - The default feed covers the numbered lines. For other lines, set `MTA_FEED_URL` to the matching [realtime feed](https://api.mta.info/#/subwayRealTimeFeeds). All stops must be part of the same feed
+   - Each stop also needs its lines, which select the [realtime feed](https://api.mta.info/#/subwayRealTimeFeeds) to load: `1234567S`, `ACE`, `BDFM`, `G`, `JZ`, `NQRW`, `L` or `SIR`. A single line (e.g. `R`) works too. The orb shows all trains of that feed at the stop. If you see "Check line", the lines are missing or misspelled
+   - "Feed error" means that the last update of this feed failed. It will be retried with the next update, or when you press the middle button
+   - If a stop is served by lines of different feeds, add it once for each of them
    ```c
-   //#define MTA_STATIONS "638N:Spring St Uptown,638S:Spring St Downtown" // Up to 5 stops as STOP_ID:Name
-   //#define MTA_FEED_URL "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs" // Realtime feed of your line
+   //#define MTA_STATIONS "638N:1234567S:Spring St Uptown,638S:1234567S:Spring St Downtown" // Up to 5 stops as STOP_ID:LINES:Name
    //#define MTA_UPDATE_INTERVAL 20 // Seconds between updates
    ```
 
