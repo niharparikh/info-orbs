@@ -1,6 +1,7 @@
 #include "MTAWidget.h"
 
 #include "GtfsRealtimeParser.h"
+#include "MTALines.h"
 #include <HTTPClient.h>
 #include <WiFi.h>
 
@@ -9,8 +10,14 @@ static const int HEADER_HEIGHT = 76;
 static const int FIRST_LINE_WIDTH = 120;
 static const int SECOND_LINE_WIDTH = 170;
 static const int SINGLE_LINE_WIDTH = 150;
-static const int ROW_WIDTH = 160;
-static const int ROW_Y[MTA_MAX_LINES] = {106, 146, 186};
+static const int MESSAGE_WIDTH = 160;
+static const int ROW_Y[MTA_MAX_ROWS] = {106, 146, 186};
+static const int BULLET_X = 60;
+static const int BULLET_RADIUS = 17;
+static const int BULLET_TEXT_WIDTH = 27;
+static const int BULLET_TEXT_HEIGHT = 19;
+static const int TIME_X = 88;
+static const int TIME_WIDTH = 112;
 static const int MAX_SINGLE_LINE_CHARS = 12;
 
 static const unsigned long DOWNLOAD_TIMEOUT = 15000;
@@ -213,26 +220,30 @@ uint32_t MTAWidget::getCurrentTime(const FeedState &feed) const {
 void MTAWidget::draw(bool force) {
     m_manager.setFont(DEFAULT_FONT);
     for (int i = 0; i < m_stationCount; i++) {
-        String lines[MTA_MAX_LINES];
+        MTAArrivalRow rows[MTA_MAX_ROWS];
         int count = 0;
-        uint32_t color = TFT_WHITE;
+        String message;
+        uint32_t messageColor = TFT_WHITE;
         int feedIndex = m_stations[i].getFeedIndex();
         if (feedIndex < 0) {
-            lines[0] = "Check line";
-            color = TFT_RED;
+            message = "Check line";
+            messageColor = TFT_RED;
         } else if (m_feeds[feedIndex].failed) {
-            lines[0] = "Feed error";
-            color = TFT_RED;
+            message = "Feed error";
+            messageColor = TFT_RED;
         } else if (hasCurrentData(m_feeds[feedIndex])) {
-            count = m_stations[i].getArrivalLines(lines, getCurrentTime(m_feeds[feedIndex]));
+            count = m_stations[i].getArrivalRows(rows, getCurrentTime(m_feeds[feedIndex]));
             if (count == 0) {
-                lines[0] = "No ETA";
+                message = "No ETA";
             }
         } else {
-            lines[0] = "No data";
+            message = "No data";
         }
 
-        String text = lines[0] + "\n" + lines[1] + "\n" + lines[2];
+        String text = message;
+        for (int row = 0; row < count; row++) {
+            text = text + rows[row].route + " " + rows[row].time + "\n";
+        }
         if (!force && text == m_drawnText[i]) {
             continue;
         }
@@ -241,7 +252,12 @@ void MTAWidget::draw(bool force) {
         if (force || m_drawnText[i].isEmpty()) {
             drawHeader(m_stations[i].getName());
         }
-        drawBody(lines, count, color);
+        clearBody();
+        if (count > 0) {
+            drawRows(rows, count);
+        } else {
+            drawMessage(message, messageColor);
+        }
         m_drawnText[i] = text;
     }
 }
@@ -283,22 +299,59 @@ void MTAWidget::drawHeaderLine(const String &text, int y, int maxWidth, int maxH
     m_manager.drawString(text, ScreenCenterX, y, min(heightSize, widthSize), Align::MiddleCenter, -1, -1, false);
 }
 
-// Draws the arrivals, or a centered message (first line) if count is 0
-void MTAWidget::drawBody(const String *lines, int count, uint32_t color) {
+void MTAWidget::clearBody() {
     m_manager.fillRect(0, HEADER_HEIGHT, ScreenWidth, ScreenHeight - HEADER_HEIGHT, TFT_BLACK);
-    m_manager.setFontColor(color, TFT_BLACK);
+}
 
-    // Use the same font size for all rows, based on the longest text we expect
-    unsigned int fontSize = m_manager.calculateFitFontSize(ROW_WIDTH, 28, Layout::Horizontal, "6X  88 min");
-    if (count <= 1) {
-        m_manager.drawString(lines[0], ScreenCenterX, ROW_Y[1], fontSize, Align::MiddleCenter, -1, -1, false);
-        return;
-    }
+void MTAWidget::drawMessage(const String &message, uint32_t color) {
+    m_manager.setFontColor(color, TFT_BLACK);
+    // Use the same font size for all messages, based on the longest one
+    unsigned int fontSize = m_manager.calculateFitFontSize(MESSAGE_WIDTH, 28, Layout::Horizontal, "Check line");
+    m_manager.drawString(message, ScreenCenterX, ROW_Y[1], fontSize, Align::MiddleCenter, -1, -1, false);
+}
+
+void MTAWidget::drawRows(const MTAArrivalRow *rows, int count) {
     for (int i = 0; i < count; i++) {
-        // Two arrivals are spread like the first and last of three
-        int y = count == 2 ? ROW_Y[i * 2] : ROW_Y[i];
-        m_manager.drawString(lines[i], ScreenCenterX, y, fontSize, Align::MiddleCenter, -1, -1, false);
+        int y = ROW_Y[i];
+        if (count == 1) {
+            y = ROW_Y[1];
+        } else if (count == 2) {
+            // Two arrivals are spread like the first and last of three
+            y = ROW_Y[i * 2];
+        }
+        drawRow(rows[i], y);
     }
+}
+
+void MTAWidget::drawRow(const MTAArrivalRow &row, int y) {
+    // Unknown routes are shown in gray with their ID
+    const char *label = row.route.c_str();
+    uint16_t color = MTA_GRAY;
+    uint16_t textColor = MTA_WHITE;
+    for (const MTALine &line : MTA_LINES) {
+        if (row.route == line.route) {
+            label = line.label;
+            color = line.color;
+            textColor = line.textColor;
+            break;
+        }
+    }
+
+    // fillCircle() has rough edges, so draw a smooth ring around it
+    m_manager.drawArc(BULLET_X, y, BULLET_RADIUS, BULLET_RADIUS - 3, 0, 360, color, TFT_BLACK);
+    m_manager.fillCircle(BULLET_X, y, BULLET_RADIUS - 2, color);
+
+    // Base the height on a fixed text, so all single letters have the same size
+    unsigned int heightSize = m_manager.calculateFitFontSize(ScreenWidth, BULLET_TEXT_HEIGHT, Layout::Horizontal, "8");
+    unsigned int widthSize = m_manager.calculateFitFontSize(BULLET_TEXT_WIDTH, ScreenHeight, Layout::Horizontal, label);
+    m_manager.setFontColor(textColor, color);
+    m_manager.drawString(label, BULLET_X, y, min(heightSize, widthSize), Align::MiddleCenter, -1, -1, false);
+
+    // Same font size for all times, only 100 minutes or more need a smaller one
+    const String longestTime = row.time.length() > 6 ? row.time : String("88 min");
+    unsigned int timeSize = m_manager.calculateFitFontSize(TIME_WIDTH, 28, Layout::Horizontal, longestTime);
+    m_manager.setFontColor(TFT_WHITE, TFT_BLACK);
+    m_manager.drawString(row.time, TIME_X, y, timeSize, Align::MiddleLeft, -1, -1, false);
 }
 
 void MTAWidget::buttonPressed(uint8_t buttonId, ButtonState state) {

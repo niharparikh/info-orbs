@@ -42,7 +42,10 @@ private:
     uint32_t getCurrentTime(const FeedState &feed) const;
     void drawHeader(const String &name);
     void drawHeaderLine(const String &text, int y, int maxWidth, int maxHeight);
-    void drawBody(const String *lines, int count, uint32_t color);
+    void clearBody();
+    void drawMessage(const String &message, uint32_t color);
+    void drawRows(const MTAArrivalRow *rows, int count);
+    void drawRow(const MTAArrivalRow &row, int y);
 
     const unsigned long m_updateDelay = MTA_UPDATE_INTERVAL * 1000UL;
     const unsigned long m_maxDataAge = 10 * 60 * 1000UL; // Don't show arrivals from data older than 10 minutes

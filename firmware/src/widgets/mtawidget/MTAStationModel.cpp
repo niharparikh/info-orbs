@@ -54,15 +54,17 @@ void MTAStationModel::commitUpdate() {
     m_arrivalCount = m_pendingCount;
 }
 
-int MTAStationModel::getArrivalLines(String (&lines)[MTA_MAX_LINES], uint32_t now) const {
+int MTAStationModel::getArrivalRows(MTAArrivalRow (&rows)[MTA_MAX_ROWS], uint32_t now) const {
     int count = 0;
-    for (int i = 0; i < m_arrivalCount && count < MTA_MAX_LINES; i++) {
+    for (int i = 0; i < m_arrivalCount && count < MTA_MAX_ROWS; i++) {
         if (m_arrivals[i].time < now) {
             // Already departed
             continue;
         }
         uint32_t minutes = (m_arrivals[i].time - now) / 60;
-        lines[count++] = m_arrivals[i].route + "  " + (minutes == 0 ? String("Now") : String(minutes) + " min");
+        rows[count].route = m_arrivals[i].route;
+        rows[count].time = minutes == 0 ? String("Now") : String(minutes) + " min";
+        count++;
     }
     return count;
 }

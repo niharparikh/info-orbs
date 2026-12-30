@@ -4,7 +4,12 @@
 #include <Arduino.h>
 
 #define MTA_MAX_ARRIVALS 6 // Arrivals to remember, so later trains can move up between updates
-#define MTA_MAX_LINES 3 // Arrivals to display
+#define MTA_MAX_ROWS 3 // Arrivals to display
+
+struct MTAArrivalRow {
+    String route;
+    String time;
+};
 
 class MTAStationModel {
 public:
@@ -20,8 +25,8 @@ public:
     void addArrival(const String &route, uint32_t time);
     void commitUpdate();
 
-    // Gets the display text for the next arrivals and returns the number of lines
-    int getArrivalLines(String (&lines)[MTA_MAX_LINES], uint32_t now) const;
+    // Gets the next arrivals to display and returns their number
+    int getArrivalRows(MTAArrivalRow (&rows)[MTA_MAX_ROWS], uint32_t now) const;
 
 private:
     struct Arrival {
