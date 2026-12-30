@@ -16,6 +16,8 @@ pio test -e native -f native/test_mta_widget
 
 In VS Code, open the PlatformIO tab and choose `native` > `Advanced` > `Test`.
 
+If VS Code shows `#include` errors in the test files, switch the PlatformIO environment in the status bar to `env:native`. Switch it back to work on the firmware.
+
 ## Structure
 
 - `native/test_*`: One folder per test suite
