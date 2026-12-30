@@ -16,6 +16,14 @@ const String &MTAStationModel::getName() const {
     return m_name;
 }
 
+void MTAStationModel::setHeaderColor(uint16_t color) {
+    m_headerColor = color;
+}
+
+uint16_t MTAStationModel::getHeaderColor() const {
+    return m_headerColor;
+}
+
 void MTAStationModel::setFeedIndex(int feedIndex) {
     m_feedIndex = feedIndex;
 }

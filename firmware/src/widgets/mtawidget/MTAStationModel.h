@@ -17,6 +17,8 @@ public:
     const String &getStopId() const;
     void setName(const String &name);
     const String &getName() const;
+    void setHeaderColor(uint16_t color);
+    uint16_t getHeaderColor() const;
     void setFeedIndex(int feedIndex);
     int getFeedIndex() const; // Index in MTA_FEEDS, -1 if the line is unknown
 
@@ -36,6 +38,7 @@ private:
 
     String m_stopId;
     String m_name;
+    uint16_t m_headerColor = 0;
     int m_feedIndex = -1;
     Arrival m_arrivals[MTA_MAX_ARRIVALS]; // sorted by time
     int m_arrivalCount = 0;

@@ -42,10 +42,10 @@ void MTAWidget::parseStations(const String &stations) {
         String entry = stations.substring(start, end);
         start = end + 1;
 
-        // STOP_ID:LINES:Name
-        String parts[3];
-        for (int i = 0; i < 3; i++) {
-            int separator = i < 2 ? entry.indexOf(':') : -1;
+        // STOP_ID:LINES:Name:COLOR
+        String parts[4];
+        for (int i = 0; i < 4; i++) {
+            int separator = i < 3 ? entry.indexOf(':') : -1;
             parts[i] = separator < 0 ? entry : entry.substring(0, separator);
             parts[i].trim();
             entry = separator < 0 ? String("") : entry.substring(separator + 1);
@@ -62,6 +62,7 @@ void MTAWidget::parseStations(const String &stations) {
         }
         m_stations[m_stationCount].setStopId(stopId);
         m_stations[m_stationCount].setName(name.isEmpty() ? stopId : name);
+        m_stations[m_stationCount].setHeaderColor(parseHeaderColor(parts[3]));
         int feedIndex = findFeed(lines);
         m_stations[m_stationCount].setFeedIndex(feedIndex);
         if (feedIndex >= 0) {
@@ -86,6 +87,20 @@ int MTAWidget::findFeed(const String &lines) {
         }
     }
     return -1;
+}
+
+// Parses a RGB565 hex color (e.g. 0x001F), returns the default color if it is missing or invalid
+uint16_t MTAWidget::parseHeaderColor(const String &color) {
+    if (color.isEmpty()) {
+        return MTA_HEADER_COLOR;
+    }
+    char *end = nullptr;
+    unsigned long value = strtoul(color.c_str(), &end, 16);
+    if (end == color.c_str() || *end != '\0' || value > 0xFFFF) {
+        Serial.printf("MTA: Invalid header color '%s', using the default\n", color.c_str());
+        return MTA_HEADER_COLOR;
+    }
+    return value;
 }
 
 // Returns the most overdue feed, or -1 if all feeds are up to date
@@ -250,7 +265,7 @@ void MTAWidget::draw(bool force) {
 
         m_manager.selectScreen(i);
         if (force || m_drawnText[i].isEmpty()) {
-            drawHeader(m_stations[i].getName());
+            drawHeader(m_stations[i]);
         }
         clearBody();
         if (count > 0) {
@@ -262,9 +277,10 @@ void MTAWidget::draw(bool force) {
     }
 }
 
-void MTAWidget::drawHeader(const String &name) {
-    m_manager.fillRect(0, 0, ScreenWidth, HEADER_HEIGHT, TFT_BLUE);
-    m_manager.setFontColor(TFT_WHITE, TFT_BLUE);
+void MTAWidget::drawHeader(const MTAStationModel &station) {
+    const String &name = station.getName();
+    m_manager.fillRect(0, 0, ScreenWidth, HEADER_HEIGHT, station.getHeaderColor());
+    m_manager.setFontColor(TFT_WHITE, station.getHeaderColor());
 
     // Find the best position to split the name into two lines
     int split = -1;

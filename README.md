@@ -144,10 +144,12 @@ Simply adjust the 5 stocks in the config file to change the ones you'd like to t
    - Stop IDs can be found in `stops.txt` of the [MTA's subway GTFS data](https://www.mta.info/developers). Add `N` or `S` to the ID for the direction (usually uptown/downtown)
    - Each stop also needs its lines, which select the [realtime feed](https://api.mta.info/#/subwayRealTimeFeeds) to load: `1234567S`, `ACE`, `BDFM`, `G`, `JZ`, `NQRW`, `L` or `SIR`. A single line (e.g. `R`) works too. The orb shows all trains of that feed at the stop. If you see "Check line", the lines are missing or misspelled
    - "Feed error" means that the last update of this feed failed. It will be retried with the next update, or when you press the middle button
+   - To give a stop its own header color, add it after the name in RGB565 hex format, e.g. `638N:1234567S:Spring St Uptown:0x4488` for green. The text is always white, so choose a color that is dark enough
    - If a stop is served by lines of different feeds, add it once for each of them
    ```c
-   //#define MTA_STATIONS "638N:1234567S:Spring St Uptown,638S:1234567S:Spring St Downtown" // Up to 5 stops as STOP_ID:LINES:Name
+   //#define MTA_STATIONS "638N:1234567S:Spring St Uptown,638S:1234567S:Spring St Downtown" // Up to 5 stops as STOP_ID:LINES:Name:COLOR (COLOR is optional)
    //#define MTA_UPDATE_INTERVAL 20 // Seconds between updates
+   //#define MTA_HEADER_COLOR 0x4208 // Background color of the station name for all stops without their own COLOR (defaults to dark grey)
    ```
 
 

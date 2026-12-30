@@ -12,11 +12,16 @@
     #define MTA_UPDATE_INTERVAL 20
 #endif
 
+// Background color of the station name (RGB565) for stations without their own color, defaults to dark grey
+#ifndef MTA_HEADER_COLOR
+    #define MTA_HEADER_COLOR 0x4208
+#endif
+
 #define MTA_MAX_STATIONS NUM_SCREENS
 
 class MTAWidget : public Widget {
 public:
-    // stations: comma-separated list of STOP_ID:LINES:Name (the name is optional), see MTA_FEEDS for LINES
+    // stations: comma-separated list of STOP_ID:LINES:Name:COLOR (name and color are optional), see MTA_FEEDS for LINES
     MTAWidget(ScreenManager &manager, const String &stations);
     void setup() override;
     void update(bool force = false) override;
@@ -36,11 +41,12 @@ private:
 
     void parseStations(const String &stations);
     static int findFeed(const String &lines);
+    static uint16_t parseHeaderColor(const String &color);
     int getNextDueFeed() const;
     bool fetchFeed(int feedIndex);
     bool hasCurrentData(const FeedState &feed) const;
     uint32_t getCurrentTime(const FeedState &feed) const;
-    void drawHeader(const String &name);
+    void drawHeader(const MTAStationModel &station);
     void drawHeaderLine(const String &text, int y, int maxWidth, int maxHeight);
     void clearBody();
     void drawMessage(const String &message, uint32_t color);
